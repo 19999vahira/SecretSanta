@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Team Awards - Vote</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="trophy">🏆</div>
+    <h1>Team Awards</h1>
+    <p class="sub">Your vote is anonymous and encrypted. Nobody can see who you picked.</p>
+  </div>
+
+  <!-- Login -->
+  <section id="s-login" class="card">
+    <h2>👋 Log in to vote</h2>
+    <div id="step-id">
+      <label for="emp">Your employee ID</label>
+      <input id="emp" type="text" autocomplete="off">
+      <button id="btn-send" class="btn full">Email me a code</button>
+    </div>
+    <div id="step-code" class="hidden">
+      <p class="sub">If that ID is registered, a 6-digit code is on its way to your email. It expires in 10 minutes. Check spam too.</p>
+      <label for="code">6-digit code</label>
+      <input id="code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+      <button id="btn-verify" class="btn full">Verify &amp; start</button>
+      <button id="btn-back-id" class="btn ghost full">Use a different ID</button>
+    </div>
+    <div id="m-login" class="msg"></div>
+  </section>
+
+  <!-- Voting -->
+  <section id="s-vote" class="card hidden">
+    <div class="progress" aria-hidden="true"><div id="bar"></div></div>
+    <div id="qcount" class="qcount" style="margin-top:12px"></div>
+    <h2 id="qtitle" class="qtitle"></h2>
+    <input id="search" class="search" type="text" placeholder="🔍 Search a colleague" autocomplete="off" aria-label="Search a colleague">
+    <div id="grid" class="grid" role="listbox"></div>
+    <div class="row">
+      <button id="btn-back" class="btn ghost">Back</button>
+      <button id="btn-next" class="btn green" disabled>Next</button>
+    </div>
+    <div id="m-vote" class="msg"></div>
+  </section>
+
+  <!-- Done -->
+  <section id="s-done" class="card center hidden">
+    <div class="big">🎉</div>
+    <h2>Thanks for voting!</h2>
+    <p class="sub">Your vote is in and completely anonymous. You can close this page.</p>
+  </section>
+
+  <!-- Already voted / info -->
+  <section id="s-info" class="card center hidden">
+    <div class="big" id="info-emoji">✅</div>
+    <h2 id="info-title"></h2>
+    <p class="sub" id="info-text"></p>
+  </section>
+</div>
+
+<script>
+/* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+
+const $ = (id) => document.getElementById(id);
+const quizId = new URLSearchParams(location.search).get('q');
+let token = null, empId = '', quiz = null, answers = [], step = 0, submitting = false;
+
+async function api(body) {
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  });
+  return r.json();
+}
+function show(id) {
+  ['s-login', 's-vote', 's-done', 's-info'].forEach((s) => $(s).classList.toggle('hidden', s !== id));
+}
+function say(id, text, kind) { const m = $(id); m.textContent = text; m.className = 'msg ' + (kind || ''); }
+function info(emoji, title, text) {
+  $('info-emoji').textContent = emoji; $('info-title').textContent = title; $('info-text').textContent = text; show('s-info');
+}
+
+if (!quizId) info('🤔', 'Link not valid', 'Please open the link exactly as it was shared with you.');
+
+$('btn-send').onclick = sendCode;
+$('btn-verify').onclick = verify;
+$('btn-back-id').onclick = () => { $('step-code').classList.add('hidden'); $('step-id').classList.remove('hidden'); say('m-login', ''); };
+$('emp').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCode(); });
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verify(); });
+
+async function sendCode() {
+  empId = $('emp').value.trim();
+  if (!empId) return say('m-login', 'Please enter your employee ID.', 'err');
+  $('btn-send').disabled = true; say('m-login', 'Sending…');
+  try {
+    const r = await api({ action: 'requestCode', quizId, empId });
+    if (!r.ok) return say('m-login', r.error, 'err');
+    $('step-id').classList.add('hidden'); $('step-code').classList.remove('hidden');
+    $('code').value = ''; $('code').focus(); say('m-login', '');
+  } catch (e) { say('m-login', 'Could not reach the server. Please try again.', 'err'); }
+  finally { $('btn-send').disabled = false; }
+}
+
+async function verify() {
+  const code = $('code').value.trim();
+  if (!/^\d{6}$/.test(code)) return say('m-login', 'Enter the 6-digit code from your email.', 'err');
+  $('btn-verify').disabled = true; say('m-login', 'Checking…');
+  try {
+    const v = await api({ action: 'verifyCode', empId, code });
+    if (!v.ok) return say('m-login', v.error, 'err');
+    token = v.token;
+    const r = await api({ action: 'getQuiz', quizId, token });
+    if (!r.ok) return say('m-login', r.error, 'err');
+    if (r.alreadyVoted) return info('✅', 'You have already voted', 'Thank you! Each person can vote only once.');
+    quiz = r;
+    answers = new Array(r.questions.length).fill(null);
+    step = 0;
+    show('s-vote');
+    render();
+  } catch (e) { say('m-login', 'Could not reach the server. Please try again.', 'err'); }
+  finally { $('btn-verify').disabled = false; }
+}
+
+function renderList() {
+  const term = $('search').value.trim().toLowerCase();
+  const grid = $('grid');
+  grid.textContent = '';
+  quiz.candidates
+    .filter((c) => c.name.toLowerCase().includes(term))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .forEach((c) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pick' + (answers[step] === c.cid ? ' sel' : '');
+      b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', answers[step] === c.cid);
+      const av = document.createElement('span'); av.className = 'av'; av.textContent = c.name.charAt(0).toUpperCase();
+      const nm = document.createElement('span'); nm.textContent = c.name;
+      b.append(av, nm);
+      b.onclick = () => { answers[step] = c.cid; renderList(); updateButtons(); };
+      grid.appendChild(b);
+    });
+  if (!grid.children.length) grid.textContent = 'No one found.';
+}
+
+function updateButtons() {
+  const last = step === quiz.questions.length - 1;
+  $('btn-next').textContent = last ? 'Submit my votes 🚀' : 'Next';
+  $('btn-next').disabled = answers[step] === null || submitting;
+  $('btn-back').disabled = step === 0 || submitting;
+}
+
+function render() {
+  $('qcount').textContent = 'Question ' + (step + 1) + ' of ' + quiz.questions.length;
+  $('qtitle').textContent = quiz.questions[step];
+  $('bar').style.width = (step / quiz.questions.length * 100) + '%';
+  $('search').value = '';
+  say('m-vote', '');
+  renderList();
+  updateButtons();
+}
+
+$('search').addEventListener('input', renderList);
+$('btn-back').onclick = () => { if (step > 0) { step--; render(); } };
+$('btn-next').onclick = async () => {
+  if (step < quiz.questions.length - 1) { step++; render(); return; }
+  if (submitting) return;
+  if (!confirm('Submit your votes? You cannot change them afterwards.')) return;
+  submitting = true; updateButtons(); say('m-vote', 'Sending your votes…');
+  try {
+    const r = await api({ action: 'vote', quizId, token, answers });
+    if (!r.ok) { submitting = false; updateButtons(); if (r.auth) return info('⏰', 'Session expired', 'Please reopen the link and log in again. Your answers were not submitted.'); return say('m-vote', r.error, 'err'); }
+    $('bar').style.width = '100%';
+    show('s-done');
+    confetti();
+  } catch (e) {
+    submitting = false; updateButtons();
+    say('m-vote', 'Could not reach the server. Please try again.', 'err');
+  }
+};
+
+function confetti() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const bits = ['🎉', '🎊', '⭐', '🏆', '✨', '🥳'];
+  for (let i = 0; i < 45; i++) {
+    const s = document.createElement('span');
+    s.className = 'confetti';
+    s.textContent = bits[i % bits.length];
+    s.style.left = Math.random() * 100 + 'vw';
+    s.style.animationDuration = 2.5 + Math.random() * 2.5 + 's';
+    s.style.animationDelay = Math.random() * 0.8 + 's';
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 6500);
+  }
+}
+</script>
+</body>
+</html>

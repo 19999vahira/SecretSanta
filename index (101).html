@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Create Team Awards Quiz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="trophy">🏆</div>
+    <h1>Team Awards</h1>
+    <p class="sub">Create a quiz, share one link, and let the team vote.</p>
+  </div>
+
+  <!-- Step 1: passcode -->
+  <section id="s-pass" class="card">
+    <h2>🔐 Set the results passcode</h2>
+    <p class="sub">Whoever knows this passcode (plus the key file) can read the results. It is never sent to Google or saved anywhere. <b>The owner should type it here.</b></p>
+    <label for="pass">Passcode (at least 12 characters)</label>
+    <input id="pass" type="password" autocomplete="new-password">
+    <label for="pass2">Type it again</label>
+    <input id="pass2" type="password" autocomplete="new-password">
+    <div id="replace" class="hidden">
+      <hr style="border:0;border-top:3px dotted var(--ink);margin:20px 0">
+      <h3>♻️ A quiz already exists</h3>
+      <p class="sub">To replace it, unlock the old one: choose its key file and type its passcode. Replacing clears all old votes.</p>
+      <label for="oldfile">Old key file</label>
+      <input id="oldfile" type="file" accept=".json,application/json">
+      <label for="oldpass">Old passcode</label>
+      <input id="oldpass" type="password" autocomplete="off">
+    </div>
+    <button id="btn-pass" class="btn full">Next</button>
+    <div id="m-pass" class="msg"></div>
+  </section>
+
+  <!-- Step 2: questions -->
+  <section id="s-q" class="card hidden">
+    <h2>✏️ Edit your 5 questions</h2>
+    <p class="sub">Each question is answered by picking one colleague.</p>
+    <div id="qlist"></div>
+    <button id="btn-create" class="btn green full">Create quiz &amp; get link</button>
+    <div id="m-q" class="msg"></div>
+  </section>
+
+  <!-- Step 3: share -->
+  <section id="s-share" class="card hidden">
+    <h2>🎉 Your quiz is live!</h2>
+    <p><b>First, download the key file and give it to the owner.</b> Without it the results can never be opened, and it is not stored anywhere else.</p>
+    <button id="btn-key" class="btn pink full">Download key file</button>
+    <div id="sharebox" class="hidden">
+      <p class="sub" style="margin-top:18px">This link opens the voting page only:</p>
+      <div id="link" class="linkbox"></div>
+      <div class="row">
+        <button id="btn-wa" class="btn green">Share on WhatsApp</button>
+        <button id="btn-copy" class="btn blue">Copy link</button>
+      </div>
+      <p class="sub" style="margin-top:18px">When voting ends, the owner opens <b>results.html</b> on this site, picks the key file and types the passcode.</p>
+    </div>
+    <div id="m-share" class="msg"></div>
+  </section>
+</div>
+
+<script src="keys.js"></script>
+<script>
+/* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+
+const DEFAULT_QUESTIONS = [
+  'Who is the best employee this year?',
+  'Who is the most hardworking?',
+  'Who is the most helpful teammate?',
+  'Who brings the most positive energy?',
+  'Who is the best problem solver?'
+];
+
+const $ = (id) => document.getElementById(id);
+let passcode = '', existing = false, shareLink = '', keyFileText = '';
+
+async function api(body) {
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // avoids CORS preflight
+    body: JSON.stringify(body)
+  });
+  return r.json();
+}
+function say(id, text, kind) { const m = $(id); m.textContent = text; m.className = 'msg ' + (kind || ''); }
+
+DEFAULT_QUESTIONS.forEach((q, i) => {
+  const d = document.createElement('div');
+  d.className = 'qinput';
+  const n = document.createElement('span'); n.textContent = i + 1;
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.maxLength = 140; inp.value = q; inp.setAttribute('aria-label', 'Question ' + (i + 1));
+  d.append(n, inp);
+  $('qlist').appendChild(d);
+});
+
+(async () => {
+  try {
+    const s = await api({ action: 'status' });
+    existing = !!s.exists;
+    if (existing) $('replace').classList.remove('hidden');
+  } catch (e) { say('m-pass', 'Could not reach the server. Check API_URL in this file.', 'err'); }
+})();
+
+$('btn-pass').onclick = () => {
+  const p1 = $('pass').value, p2 = $('pass2').value;
+  if (p1.length < 12) return say('m-pass', 'Use at least 12 characters (a short sentence works well).', 'err');
+  if (p1 !== p2) return say('m-pass', 'The two passcodes do not match.', 'err');
+  if (existing && (!$('oldfile').files[0] || !$('oldpass').value)) {
+    return say('m-pass', 'Choose the old key file and type its passcode to replace the existing quiz.', 'err');
+  }
+  passcode = p1;
+  $('s-pass').classList.add('hidden');
+  $('s-q').classList.remove('hidden');
+};
+
+$('btn-create').onclick = async () => {
+  const questions = [...document.querySelectorAll('#qlist input')].map((i) => i.value.trim());
+  if (questions.some((q) => !q)) return say('m-q', 'Every question needs some text.', 'err');
+  if (existing && !confirm('This replaces the current quiz and clears its votes. Continue?')) return;
+  const btn = $('btn-create'); btn.disabled = true; say('m-q', 'Locking everything up… (a few seconds)');
+  try {
+    const made = await Keys.create(passcode);               // new key pair, made in this browser
+    let proof = null;
+    if (existing) {                                         // prove we own the old quiz
+      const oldFile = JSON.parse(await $('oldfile').files[0].text());
+      const oldPriv = await Keys.unlock(oldFile, $('oldpass').value);
+      proof = await Keys.proof(api, oldPriv);
+    }
+    const r = await api({ action: 'createQuiz', questions, pub: made.pub, proof });
+    if (!r.ok) return say('m-q', r.error, 'err');
+    keyFileText = JSON.stringify(made.file);
+    shareLink = new URL('vote.html?q=' + encodeURIComponent(r.quizId), location.href).href;
+    $('link').textContent = shareLink;
+    passcode = '';                                          // forget the passcode
+    $('s-q').classList.add('hidden');
+    $('s-share').classList.remove('hidden');
+  } catch (e) { say('m-q', e.message || 'Something went wrong.', 'err'); }
+  finally { btn.disabled = false; }
+};
+
+$('btn-key').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([keyFileText], { type: 'application/json' }));
+  a.download = 'team-awards-key.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  $('sharebox').classList.remove('hidden');
+  say('m-share', 'Key file downloaded. Give it to the owner and delete your copy.', 'ok');
+};
+$('btn-wa').onclick = () => {
+  const text = '🏆 Team Awards! Log in with your employee ID (a code is emailed to you) to vote: ' + shareLink;
+  window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
+};
+$('btn-copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(shareLink); say('m-share', 'Link copied!', 'ok'); }
+  catch (e) { say('m-share', 'Copy failed. Select the link and copy it manually.', 'err'); }
+};
+</script>
+</body>
+</html>

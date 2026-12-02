@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Team Awards - Owner results</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="trophy">🥇</div>
+    <h1>Owner results</h1>
+    <p class="sub">Results are decrypted here in your browser. Nothing readable is stored online.</p>
+  </div>
+
+  <section id="s-unlock" class="card">
+    <h2>🔑 Unlock</h2>
+    <label for="file">Key file</label>
+    <input id="file" type="file" accept=".json,application/json">
+    <label for="pass">Passcode</label>
+    <input id="pass" type="password" autocomplete="off">
+    <button id="btn-unlock" class="btn full">Show results</button>
+    <div id="m-unlock" class="msg"></div>
+  </section>
+
+  <section id="s-res" class="hidden">
+    <div class="card">
+      <h2 id="count"></h2>
+      <p class="sub" id="state"></p>
+      <div class="row">
+        <button id="btn-refresh" class="btn blue">Refresh</button>
+        <button id="btn-close" class="btn pink">Close voting</button>
+      </div>
+      <div id="m-res" class="msg"></div>
+    </div>
+    <div id="out"></div>
+  </section>
+</div>
+
+<script src="keys.js"></script>
+<script>
+/* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
+
+const $ = (id) => document.getElementById(id);
+let priv = null;
+
+async function api(body) {
+  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  return r.json();
+}
+function say(id, text, kind) { const m = $(id); m.textContent = text; m.className = 'msg ' + (kind || ''); }
+
+$('btn-unlock').onclick = async () => {
+  const f = $('file').files[0], pass = $('pass').value;
+  if (!f || !pass) return say('m-unlock', 'Choose the key file and type the passcode.', 'err');
+  const btn = $('btn-unlock'); btn.disabled = true; say('m-unlock', 'Unlocking…');
+  try {
+    priv = await Keys.unlock(JSON.parse(await f.text()), pass);
+    $('pass').value = '';
+    await load();
+    $('s-unlock').classList.add('hidden');
+    $('s-res').classList.remove('hidden');
+  } catch (e) { say('m-unlock', e.message || 'Could not unlock.', 'err'); priv = null; }
+  finally { btn.disabled = false; }
+};
+
+async function load() {
+  const proof = await Keys.proof(api, priv);
+  const d = await api({ action: 'getBallots', proof });
+  if (!d.ok) throw new Error(d.error);
+
+  const tally = d.questions.map(() => ({}));
+  for (const b of d.ballots) {
+    let parts;
+    try { parts = (await Keys.decryptB64(priv, b)).split(','); } catch (e) { continue; }
+    if (parts.length !== d.questions.length) continue;
+    parts.forEach((cid, i) => { if (d.names[cid]) tally[i][cid] = (tally[i][cid] || 0) + 1; });
+  }
+
+  $('count').textContent = d.voted + ' of ' + d.total + ' have voted';
+  $('state').textContent = d.open ? 'Voting is open.' : 'Voting is closed.';
+  $('btn-close').classList.toggle('hidden', !d.open);
+
+  const out = $('out'); out.textContent = '';
+  d.questions.forEach((q, i) => {
+    const card = document.createElement('div'); card.className = 'card';
+    const h = document.createElement('h3'); h.textContent = (i + 1) + '. ' + q; card.appendChild(h);
+    const rows = Object.keys(tally[i]).map((c) => ({ name: d.names[c], n: tally[i][c] })).sort((a, b) => b.n - a.n);
+    if (!rows.length) { const p = document.createElement('p'); p.className = 'sub'; p.textContent = 'No votes yet.'; card.appendChild(p); }
+    else {
+      const top = rows[0].n;
+      const w = document.createElement('p');
+      w.style.fontWeight = '800';
+      w.textContent = '🏆 ' + rows.filter((r) => r.n === top).map((r) => r.name).join(', ') + ' (' + top + ' vote' + (top > 1 ? 's' : '') + ')';
+      card.appendChild(w);
+      rows.forEach((r) => { const li = document.createElement('div'); li.textContent = r.name + ': ' + r.n; card.appendChild(li); });
+    }
+    out.appendChild(card);
+  });
+}
+
+$('btn-refresh').onclick = async () => {
+  say('m-res', 'Refreshing…');
+  try { await load(); say('m-res', 'Updated.', 'ok'); } catch (e) { say('m-res', e.message, 'err'); }
+};
+$('btn-close').onclick = async () => {
+  if (!confirm('Close voting? Nobody will be able to vote after this.')) return;
+  try {
+    const proof = await Keys.proof(api, priv);
+    const r = await api({ action: 'closeQuiz', proof });
+    if (!r.ok) return say('m-res', r.error, 'err');
+    await load(); say('m-res', 'Voting is closed.', 'ok');
+  } catch (e) { say('m-res', e.message, 'err'); }
+};
+</script>
+</body>
+</html>
