@@ -66,7 +66,7 @@
 
 <script>
 /* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbw65sRMnJO4IKZb2OpzDPK4QfUpUvPSaLcfglp8xGXJhLQL2LPsomAGm9MwvCATL7Xm/exec';
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 
 const $ = (id) => document.getElementById(id);
 const quizId = new URLSearchParams(location.search).get('q');
@@ -75,10 +75,16 @@ let token = null, empId = '', quiz = null, answers = [], step = 0, submitting = 
 async function api(body) {
   const r = await fetch(API_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // avoids CORS preflight
     body: JSON.stringify(body)
   });
-  return r.json();
+  const t = await r.text();
+  try { return JSON.parse(t); }
+  catch (e) {
+    const hint = t ? t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+                   : 'empty reply. Check the Apps Script deployment: Execute as Me, access Anyone, and the /exec URL.';
+    throw new Error('The server gave an unexpected reply: ' + hint);
+  }
 }
 function show(id) {
   ['s-login', 's-vote', 's-done', 's-info'].forEach((s) => $(s).classList.toggle('hidden', s !== id));
