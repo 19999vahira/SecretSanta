@@ -39,7 +39,9 @@
 
   <!-- Step 2: questions -->
   <section id="s-q" class="card hidden">
-    <h2>✏️ Edit your 5 questions</h2>
+    <h2>✏️ Edit your questions</h2>
+    <label for="qcount">How many questions?</label>
+    <select id="qcount" aria-label="Number of questions"></select>
     <p class="sub">Each question is answered by picking one colleague.</p>
     <div id="qlist"></div>
     <button id="btn-create" class="btn green full">Create quiz &amp; get link</button>
@@ -63,7 +65,7 @@
 <script src="keys.js"></script>
 <script>
 /* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbw65sRMnJO4IKZb2OpzDPK4QfUpUvPSaLcfglp8xGXJhLQL2LPsomAGm9MwvCATL7Xm/exec';
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 
 const DEFAULT_QUESTIONS = [
   'Who is the best employee this year?',
@@ -92,15 +94,36 @@ async function api(body) {
 }
 function say(id, text, kind) { const m = $(id); m.textContent = text; m.className = 'msg ' + (kind || ''); }
 
-DEFAULT_QUESTIONS.forEach((q, i) => {
-  const d = document.createElement('div');
-  d.className = 'qinput';
-  const n = document.createElement('span'); n.textContent = i + 1;
-  const inp = document.createElement('input');
-  inp.type = 'text'; inp.maxLength = 140; inp.value = q; inp.setAttribute('aria-label', 'Question ' + (i + 1));
-  d.append(n, inp);
-  $('qlist').appendChild(d);
-});
+const MAX_QUESTIONS = 10;   // must match MAX_QUESTIONS in Code.gs
+
+// Fill the dropdown with 1 .. MAX_QUESTIONS (5 is pre-selected)
+for (let n = 1; n <= MAX_QUESTIONS; n++) {
+  const o = document.createElement('option');
+  o.value = n; o.textContent = n;
+  if (n === DEFAULT_QUESTIONS.length) o.selected = true;
+  $('qcount').appendChild(o);
+}
+
+// Show exactly n question boxes. Text already typed is kept.
+function renderQuestions(n) {
+  const list = $('qlist');
+  const typed = [...list.querySelectorAll('input')].map((i) => i.value);
+  list.textContent = '';
+  for (let i = 0; i < n; i++) {
+    const d = document.createElement('div');
+    d.className = 'qinput';
+    const num = document.createElement('span'); num.textContent = i + 1;
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.maxLength = 140;
+    inp.value = i < typed.length ? typed[i] : (DEFAULT_QUESTIONS[i] || '');
+    inp.placeholder = 'Type question ' + (i + 1);
+    inp.setAttribute('aria-label', 'Question ' + (i + 1));
+    d.append(num, inp);
+    list.appendChild(d);
+  }
+}
+$('qcount').addEventListener('change', () => renderQuestions(Number($('qcount').value)));
+renderQuestions(DEFAULT_QUESTIONS.length);
 
 (async () => {
   try {
