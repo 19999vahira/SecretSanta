@@ -12,7 +12,7 @@ const Keys = (() => {
       { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
   }
 
-  /** New RSA key pair. Returns the public key (sent to the server) and a passcode-locked key file. */
+  /** New RSA key pair. Returns the public key and the private key locked with the passcode. Both go to the server. */
   async function create(pass) {
     const kp = await crypto.subtle.generateKey(
       { name: 'RSA-OAEP', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
@@ -28,17 +28,24 @@ const Keys = (() => {
     };
   }
 
-  /** Opens the key file with the passcode. Throws if either is wrong. */
+  /** Opens the locked private key with the passcode. Throws if the passcode is wrong. */
   async function unlock(file, pass) {
     try {
       const pk8 = await crypto.subtle.decrypt(
         { name: 'AES-GCM', iv: unb64(file.iv) }, await passKey(pass, unb64(file.salt)), unb64(file.key));
       return await crypto.subtle.importKey('pkcs8', pk8, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
-    } catch (e) { throw new Error('Wrong passcode or wrong key file.'); }
+    } catch (e) { throw new Error('Wrong passcode.'); }
   }
 
   async function decryptB64(priv, s) {
     return dec.decode(await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, priv, unb64(s)));
+  }
+
+  /** Fetches the locked private key from the server and opens it with the passcode. */
+  async function unlockFromServer(api, pass) {
+    const r = await api({ action: 'getKey' });
+    if (!r.ok) throw new Error(r.error);
+    return unlock(r.wrapped, pass);
   }
 
   /** Answers the server's challenge to prove we hold the private key. */
@@ -48,5 +55,5 @@ const Keys = (() => {
     return { id: ch.id, nonce: await decryptB64(priv, ch.c) };
   }
 
-  return { create, unlock, decryptB64, proof };
+  return { create, unlock, unlockFromServer, decryptB64, proof };
 })();
