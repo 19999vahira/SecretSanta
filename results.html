@@ -19,8 +19,6 @@
 
   <section id="s-unlock" class="card">
     <h2>🔑 Unlock</h2>
-    <label for="file">Key file</label>
-    <input id="file" type="file" accept=".json,application/json">
     <label for="pass">Passcode</label>
     <input id="pass" type="password" autocomplete="off">
     <button id="btn-unlock" class="btn full">Show results</button>
@@ -44,23 +42,34 @@
 <script src="keys.js"></script>
 <script>
 /* ===== PUT YOUR APPS SCRIPT WEB APP URL HERE ===== */
-const API_URL = 'https://script.google.com/macros/s/AKfycbw65sRMnJO4IKZb2OpzDPK4QfUpUvPSaLcfglp8xGXJhLQL2LPsomAGm9MwvCATL7Xm/exec';
+const API_URL = 'PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE';
 
 const $ = (id) => document.getElementById(id);
 let priv = null;
 
 async function api(body) {
-  const r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
-  return r.json();
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // avoids CORS preflight
+    body: JSON.stringify(body)
+  });
+  const t = await r.text();
+  try { return JSON.parse(t); }
+  catch (e) {
+    const hint = t ? t.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160)
+                   : 'empty reply. Check the Apps Script deployment: Execute as Me, access Anyone, and the /exec URL.';
+    throw new Error('The server gave an unexpected reply: ' + hint);
+  }
 }
 function say(id, text, kind) { const m = $(id); m.textContent = text; m.className = 'msg ' + (kind || ''); }
 
+$('pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btn-unlock').click(); });
 $('btn-unlock').onclick = async () => {
-  const f = $('file').files[0], pass = $('pass').value;
-  if (!f || !pass) return say('m-unlock', 'Choose the key file and type the passcode.', 'err');
-  const btn = $('btn-unlock'); btn.disabled = true; say('m-unlock', 'Unlocking…');
+  const pass = $('pass').value;
+  if (!pass) return say('m-unlock', 'Type the passcode.', 'err');
+  const btn = $('btn-unlock'); btn.disabled = true; say('m-unlock', 'Unlocking… (a few seconds)');
   try {
-    priv = await Keys.unlock(JSON.parse(await f.text()), pass);
+    priv = await Keys.unlockFromServer(api, pass);
     $('pass').value = '';
     await load();
     $('s-unlock').classList.add('hidden');
